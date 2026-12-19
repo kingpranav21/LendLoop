@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { requireUser } from "./access";
-import { conflicts, event, openLoans, pageSize, todayUTC, validateDates, OPEN_LIMIT } from "./domain";
+import { conflicts, consumeRate, event, openLoans, pageSize, todayUTC, validateDates, OPEN_LIMIT } from "./domain";
 
 async function project(ctx: QueryCtx, loan: Doc<"loans">) {
   const tool = await ctx.db.get("tools", loan.toolId);
@@ -27,13 +27,14 @@ export const request = mutation({ args: { toolId: v.id("tools"), startDate: v.st
   if (pending.length + approved.length >= OPEN_LIMIT) throw new Error("This tool has reached its open request limit");
   if (pending.some(l => l.borrowerId === user._id && l.startDate === startDate && l.endDate === endDate)) throw new Error("You already requested these dates");
   if (approved.some(l => conflicts(l, startDate, endDate, todayUTC()))) throw new Error("This tool is unavailable for those dates");
+  await consumeRate(ctx, user, "requestRate");
   const loanId = await ctx.db.insert("loans", { toolId, lenderId: tool.ownerId, borrowerId: user._id, startDate, endDate, status: "pending", updatedAt: Date.now() });
   await ctx.db.patch("tools", toolId, { bookingVersion: tool.bookingVersion + 1 });
   await event(ctx, loanId, "created", tool.ownerId); return loanId;
 } });
 export const transition = mutation({ args: { loanId: v.id("loans"), action: v.union(v.literal("approve"), v.literal("decline"), v.literal("cancel"), v.literal("return")) }, handler: async (ctx, { loanId, action }) => {
   const user = await requireUser(ctx); const loan = await ctx.db.get("loans", loanId);
-  if (!loan) throw new Error("Request not found");
+  if (!loan || (user._id !== loan.borrowerId && user._id !== loan.lenderId)) throw new Error("Request not found or access denied");
   const tool = await ctx.db.get("tools", loan.toolId); if (!tool) throw new Error("Listing not found");
   let status: "approved" | "declined" | "cancelled" | "returned";
   let recipient = loan.borrowerId;

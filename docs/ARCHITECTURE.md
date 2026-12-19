@@ -1,6 +1,6 @@
 # LendLoop architecture
 
-Status: Phase 1 proposal; no application or infrastructure has been implemented. Scope is a small modular monolith, not an attempt at a full lending marketplace. Product and security decisions are shared with [SECURITY.md](SECURITY.md); execution and traceability are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+Status: core lending and focused security controls are implemented; automation delivery remains planned. Scope is a small modular monolith, not an attempt at a full lending marketplace. Product and security decisions are shared with [SECURITY.md](SECURITY.md); execution and traceability are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
 ## System and responsibilities
 
@@ -127,3 +127,7 @@ The authentication shell and dependency lockfile are drafted, but have not been 
 ## Phase 3 implementation status
 
 The core lending functions now use soft-deleted tools, UTC inclusive date ranges, a 100-open-request limit per tool, and the tool document as a shared contention point. Public paginated results contain only names and categories per listing; authenticated views use explicit projections. Admin operations enforce the stored role and the same deletion rules. State changes write pending outbox records atomically, but dispatch scheduling and all delivery remain unimplemented until Phase 5. The 31-day maximum duration and one-year start horizon are implementation choices. Real multi-client concurrency, the complete browser journey, and the planned abuse controls still require verification or later work.
+
+## Phase 4 security update
+
+The user record stores optional fixed-window counters for successful listing creation and borrowing requests. Limits and the corresponding business writes commit atomically; rejected operations do not consume quota. Anonymous and failed-request rate limiting are not provided by these counters. Reservation contention and pending outbox behavior are unchanged, and real multi-client concurrency has not been empirically verified.

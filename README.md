@@ -2,7 +2,7 @@
 
 Borrow what you need. Lend what you don't.
 
-Phase 2 provides the authentication shell and verified development integration. Lending functionality is not implemented. See [the implementation plan](docs/IMPLEMENTATION_PLAN.md) for current blockers and verification results.
+LendLoop provides a development authentication integration and the core tool-lending flows. See [the implementation plan](docs/IMPLEMENTATION_PLAN.md) for current blockers and verification results.
 
 ## Prerequisites and setup
 
@@ -24,4 +24,6 @@ Run `npm run dev`, open <http://localhost:3000>, and sign in. List a tool from t
 
 Administrators see the Admin control after an operator grants their database role. The Admin view displays account IDs for trusted-lender management and all loans; an administrator can remove listings in Browse Tools. Browse shows lender IDs only to administrators so they can match a listing to an account. Role grants remain operator-only. Use `npm test` for isolated Convex function tests; they use a test backend and do not create data in the development deployment.
 
-Phase 3 records durable pending automation events with each request transition. Delivery, retries, n8n workflows, and reminder processing have not been implemented; no notification is sent yet. Rate limits, anonymous edge protection, and the remaining Phase 4 security work are also outstanding. The production build uses webpack because Turbopack worker port binding failed in the sandbox. The existing unsupported ESLint 9 version remains a maintenance item.
+Phase 3 records durable pending automation events with each request transition. Delivery, retries, n8n workflows, and reminder processing have not been implemented; no notification is sent yet. Authenticated creation is limited to 10 listings and 20 borrowing requests per account per fixed hour; only committed operations count. Anonymous edge protection and limits on rejected attempts remain production work. The production build uses webpack because Turbopack worker port binding failed in the sandbox. The existing unsupported ESLint 9 version remains a maintenance item.
+
+Security review details, abuse-control limitations, and the healthcare-context note are in [SECURITY.md](docs/SECURITY.md). No notification delivery is implemented.

@@ -6,6 +6,8 @@ export default defineSchema({
     issuer: v.string(), subject: v.string(),
     role: v.union(v.literal("user"), v.literal("admin")),
     trustedLender: v.boolean(),
+    listingRate: v.optional(v.object({ start: v.number(), count: v.number() })),
+    requestRate: v.optional(v.object({ start: v.number(), count: v.number() })),
   }).index("by_identity", ["issuer", "subject"]),
   roleAudit: defineTable({
     targetId: v.id("users"), operator: v.string(), oldRole: v.union(v.literal("user"), v.literal("admin")),

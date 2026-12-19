@@ -2,8 +2,8 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query, type MutationCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
-import { requireUser, requireOwner } from "./access";
-import { blocksToday, event, listingInput, openLoans, pageSize, todayUTC, OPEN_LIMIT } from "./domain";
+import { requireUser } from "./access";
+import { blocksToday, consumeRate, event, listingInput, openLoans, pageSize, todayUTC, OPEN_LIMIT } from "./domain";
 
 const fields = { name: v.string(), category: v.string(), condition: v.string(), description: v.string() };
 async function available(ctx: Parameters<typeof openLoans>[0], tool: Doc<"tools">) {
@@ -44,11 +44,11 @@ export const mine = query({
   },
 });
 export const create = mutation({ args: fields, handler: async (ctx, args) => {
-  const user = await requireUser(ctx); return ctx.db.insert("tools", { ...listingInput(args), ownerId: user._id, bookingVersion: 0 });
+  const user = await requireUser(ctx); const input = listingInput(args); await consumeRate(ctx, user, "listingRate"); return ctx.db.insert("tools", { ...input, ownerId: user._id, bookingVersion: 0 });
 } });
 export const update = mutation({ args: { id: v.id("tools"), ...fields }, handler: async (ctx, { id, ...input }) => {
   const user = await requireUser(ctx); const tool = await ctx.db.get("tools", id);
-  if (!tool || tool.deletedAt !== undefined) throw new Error("Listing not found"); requireOwner(tool.ownerId, user._id);
+  if (!tool || tool.ownerId !== user._id || tool.deletedAt !== undefined) throw new Error("Listing not found or access denied");
   await ctx.db.patch("tools", id, { ...listingInput(input), bookingVersion: tool.bookingVersion + 1 });
 } });
 export async function removeTool(ctx: MutationCtx, tool: Doc<"tools">) {
@@ -65,5 +65,5 @@ export async function removeTool(ctx: MutationCtx, tool: Doc<"tools">) {
 }
 export const remove = mutation({ args: { id: v.id("tools") }, handler: async (ctx, { id }) => {
   const user = await requireUser(ctx); const tool = await ctx.db.get("tools", id);
-  if (!tool) throw new Error("Listing not found"); requireOwner(tool.ownerId, user._id); await removeTool(ctx, tool);
+  if (!tool || tool.ownerId !== user._id || tool.deletedAt !== undefined) throw new Error("Listing not found or access denied"); await removeTool(ctx, tool);
 } });

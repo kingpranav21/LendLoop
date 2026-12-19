@@ -48,3 +48,13 @@ export async function event(ctx: MutationCtx, loanId: Id<"loans">, type: string,
 export function pageSize(n: number) {
   if (!Number.isInteger(n) || n < 1 || n > 50) throw new Error("Invalid page size");
 }
+
+// Counters and business writes commit together; rejected attempts do not increment.
+export async function consumeRate(ctx: MutationCtx, user: Doc<"users">, kind: "listingRate" | "requestRate") {
+  const now = Date.now();
+  const limit = kind === "listingRate" ? 10 : 20;
+  const old = user[kind];
+  const current = old && now >= old.start && now - old.start < 3600000 ? old : { start: now, count: 0 };
+  if (current.count >= limit) throw new Error("Too many submissions. Please try again later.");
+  await ctx.db.patch("users", user._id, { [kind]: { start: current.start, count: current.count + 1 } });
+}
