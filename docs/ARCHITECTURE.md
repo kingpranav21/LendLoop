@@ -1,6 +1,6 @@
 # LendLoop architecture
 
-Status: core lending and focused security controls are implemented; automation delivery remains planned. Scope is a small modular monolith, not an attempt at a full lending marketplace. Product and security decisions are shared with [SECURITY.md](SECURITY.md); execution and traceability are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+Status: core lending, focused security controls, and signed n8n mock automation are implemented for local development. Scope is a small modular monolith, not an attempt at a full lending marketplace. Product and security decisions are shared with [SECURITY.md](SECURITY.md); execution and traceability are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
 ## System and responsibilities
 
@@ -96,10 +96,12 @@ Proposed endpoints (all request and response limits validated; opaque IDs):
 | Caller → endpoint | Body / response | Behavior |
 | --- | --- | --- |
 | Convex → n8n `POST /webhook/lendloop-events` | `{eventId, type, loanId, recipientId}` → acceptance status | Signed; event types are documented state changes; idempotent durable claim before mock. A 2xx means accepted, not necessarily delivered. |
-| n8n → Convex `POST /automation/events/claim` | `{eventId}` → claim token/status | Atomically claim known event for mock processing; completed duplicates return prior status; active lease returns conflict. |
-| n8n → Convex `POST /automation/events/result` | `{eventId, claimToken, outcome, errorCode?}` → status | Verify claim; idempotently record outcome; no secret in body. |
-| n8n → Convex `POST /automation/reminders/claim` | `{limit}` → `[{reminderId, loanId, borrowerId, dueDate, claimToken}]` | Server chooses UTC date; atomic eligibility and uniqueness; bounded batch and lease. |
-| n8n → Convex `POST /automation/reminders/result` | `{reminderId, claimToken, outcome, errorCode?}` → status | Atomic, idempotent write-back; stale tokens rejected. |
+| n8n → Convex `POST /automation/events/claim` | `{eventId, inboundKeyId, inboundNonce, claimToken}` → claim token/status | Verifies the inbound webhook nonce, then atomically claims a known event; completed duplicates return prior status; active lease returns conflict. |
+| n8n → Convex `POST /automation/events/mock` | `{eventId, claimToken}` → identifiers | Writes one durable mock notification keyed by event ID. |
+| n8n → Convex `POST /automation/events/result` | `{eventId, claimToken, outcome}` → status | Verify claim; require the mock row before `sent`; idempotently record outcome. |
+| n8n → Convex `POST /automation/reminders/claim` | `{cursor, limit, claimToken}` → `{claims, cursor, done}` | Server chooses UTC date; atomic eligibility and uniqueness; bounded batch and lease. |
+| n8n → Convex `POST /automation/reminders/mock` | `{reminderId, claimToken}` → identifiers | Rechecks overdue eligibility, then writes one durable mock reminder. |
+| n8n → Convex `POST /automation/reminders/result` | `{reminderId, claimToken, outcome}` → status | Atomic, idempotent write-back; stale tokens rejected. |
 
 HTTP responses contain only needed results; TLS protects response transport. HMAC authenticates requests in both directions, not HTTP responses; if response authentication is required outside TLS, define and test it explicitly. Never place secrets or IDs in query strings. Error responses are generic externally; use 400 validation, 401 authentication, 409 replay/conflict, 429 throttling and 5xx temporary failures, without revealing sensitive detail. Re-sign each retry with a fresh nonce and timestamp but preserve event/reminder ID and claim token where applicable.
 
@@ -131,3 +133,11 @@ The core lending functions now use soft-deleted tools, UTC inclusive date ranges
 ## Phase 4 security update
 
 The user record stores optional fixed-window counters for successful listing creation and borrowing requests. Limits and the corresponding business writes commit atomically; rejected operations do not consume quota. Anonymous and failed-request rate limiting are not provided by these counters. Reservation contention and pending outbox behavior are unchanged, and real multi-client concurrency has not been empirically verified.
+
+## Phase 5 implementation status
+
+Request transitions commit an outbox event and, when `AUTOMATION_DISPATCH_ENABLED=true`, schedule a signed dispatch to `POST /webhook/lendloop-events`. n8n verifies the Convex-to-n8n signature against the raw body, claims the event through a signed Convex HTTP call, writes a mock notification, and records the result. Daily reminders run at 09:00 UTC and can be started manually. Reminder claims are unique per loan and UTC date, skip returned loans, and page in batches of one with a run cap of 100.
+
+Hosted Convex reaches local n8n through a development Cloudflare Quick Tunnel aimed at a default-deny path filter. The n8n editor remains on localhost. Dispatch waits up to 45 seconds for the full webhook round trip; n8n waits up to 30 seconds for each Convex HTTP call. A one-minute sweeper recovers due pending or processing events and expires reminder leases.
+
+There is no separate n8n error workflow. Terminal failure is stored on the Convex event or reminder and shown in participant activity. n8n execution payloads are not retained. Exactly-once delivery is not claimed: a crash after mock emission and before result write-back can retry the mock step, while the mock table remains unique by operation ID. Temporary development fixture helpers used for overdue-reminder checks are not part of the submitted application.

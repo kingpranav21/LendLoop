@@ -1,0 +1,45 @@
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:3.6.8
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Set N8N_ENCRYPTION_KEY in .env.n8n}
+      N8N_HOST: localhost
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: http
+      N8N_SECURE_COOKIE: "false"
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      # Local trusted-owner workflows need these to verify and sign requests.
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      N8N_PAYLOAD_SIZE_MAX: "1"
+      CONVEX_TO_N8N_KEY_ID: ${CONVEX_TO_N8N_KEY_ID:?Set the inbound key ID}
+      CONVEX_TO_N8N_SECRET: ${CONVEX_TO_N8N_SECRET:?Set the inbound secret}
+      CONVEX_TO_N8N_PREVIOUS_KEY_ID: ${CONVEX_TO_N8N_PREVIOUS_KEY_ID:-}
+      CONVEX_TO_N8N_PREVIOUS_SECRET: ${CONVEX_TO_N8N_PREVIOUS_SECRET:-}
+      N8N_TO_CONVEX_KEY_ID: ${N8N_TO_CONVEX_KEY_ID:?Set the outbound key ID}
+      N8N_TO_CONVEX_SECRET: ${N8N_TO_CONVEX_SECRET:?Set the outbound secret}
+      CONVEX_SITE_URL: ${CONVEX_SITE_URL:?Set the Convex site URL}
+      GENERIC_TIMEZONE: UTC
+      TZ: UTC
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: none
+      EXECUTIONS_DATA_SAVE_ON_ERROR: none
+      EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS: "false"
+    volumes:
+      - n8n_data:/home/node/.n8n
+  webhook-filter:
+    profiles: ["tunnel"]
+    image: docker.n8n.io/n8nio/n8n:3.6.8
+    entrypoint: ["node", "/app/webhook-proxy.mjs"]
+    environment:
+      LENDLOOP_LISTEN_HOST: 0.0.0.0
+      LENDLOOP_N8N_UPSTREAM: http://n8n:5678
+    volumes:
+      - ./scripts/webhook-proxy.mjs:/app/webhook-proxy.mjs:ro
+    depends_on:
+      - n8n
+    # No host ports: only the tunnel container can reach this filter.
+volumes:
+  n8n_data:

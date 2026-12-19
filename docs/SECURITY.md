@@ -66,3 +66,13 @@ Listing and loan operations check verified identity, the database user, ownershi
 ## Healthcare and compliance-sensitive contexts
 
 Apply least privilege to every role and record, collect only necessary data, and maintain tamper-resistant audit trails with attributable operators. Encrypt data in transit and at rest with managed keys and rotation procedures; establish explicit retention, deletion, backup and access-review policies. Assess and monitor third-party integrations, contracts, credentials and data flows before sharing sensitive information. These principles do not establish HIPAA, GDPR or any other regulatory compliance; this prototype is not designed to collect patient information.
+
+## Phase 5 implementation status
+
+Convex HTTP automation routes verify HMAC-SHA256 over the exact body, method and path before consuming a nonce or changing state. Missing configuration fails closed. Replay of the same directional nonce returns 409. Optional previous n8n-to-Convex keys support a bounded rotation window. Request bodies are capped at 16 KiB.
+
+n8n verifies Convex-to-n8n signatures with `crypto.timingSafeEqual` and then claims the inbound nonce in Convex. Invalid webhook calls fail closed. Because the workflow throws on authentication or claim errors, the public n8n webhook currently returns a generic 500 rather than a structured 401/409. The development tunnel publishes only `POST /webhook/lendloop-events`; the editor remains loopback-only.
+
+Signing secrets are stored in Convex environment variables and `.env.n8n`. Workflow exports reference `$env` and contain no secret values. Mock notifications store an operation ID, opaque recipient ID and type. Participant activity returns only kind, status and time.
+
+Code-node access to `crypto` and process environment is enabled for this local trusted-owner setup. That is not production isolation. A healthcare production deployment would keep n8n off the public internet, use private ingress, rotate directional keys, retain auditable delivery records, and send only the minimum necessary fields through a reviewed provider. This prototype does not collect health information and is not HIPAA-compliant.

@@ -10,6 +10,7 @@ next-env.d.ts
 # Environment and secrets
 .env*
 !.env.example
+!.env.n8n.example
 *.pem
 *.key
 *.p12

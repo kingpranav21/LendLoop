@@ -1,5 +1,6 @@
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { internal } from "./_generated/api";
 
 export const categories = ["Power tools", "Hand tools", "Garden", "Kitchen", "Camping", "Cleaning", "Other"] as const;
 export const conditions = ["Like new", "Good", "Fair", "Well used"] as const;
@@ -43,7 +44,9 @@ export async function openLoans(ctx: Ctx, toolId: Id<"tools">, status: "pending"
 }
 export async function event(ctx: MutationCtx, loanId: Id<"loans">, type: string, recipientId: Id<"users">) {
   const now = Date.now();
-  await ctx.db.insert("automationEvents", { eventId: `${loanId}:${type}`, type, loanId, recipientId, status: "pending", attempts: 0, createdAt: now, updatedAt: now });
+  const eventId = `${loanId}:${type}`;
+  await ctx.db.insert("automationEvents", { eventId, type, loanId, recipientId, status: "pending", attempts: 0, nextAttemptAt: now, createdAt: now, updatedAt: now });
+  if (process.env.AUTOMATION_DISPATCH_ENABLED === "true") await ctx.scheduler.runAfter(0, internal.automationDispatch.send, { eventId });
 }
 export function pageSize(n: number) {
   if (!Number.isInteger(n) || n < 1 || n > 50) throw new Error("Invalid page size");

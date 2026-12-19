@@ -60,3 +60,15 @@ export const transition = mutation({ args: { loanId: v.id("loans"), action: v.un
   await ctx.db.patch("tools", tool._id, { bookingVersion: tool.bookingVersion + 1 });
   await event(ctx, loanId, status, recipient);
 } });
+
+// Participants see only summarized automation records for their own loan.
+export const activity = query({ args: { loanId: v.id("loans") }, handler: async (ctx, { loanId }) => {
+  const user = await requireUser(ctx); const loan = await ctx.db.get("loans", loanId);
+  if (!loan || (loan.borrowerId !== user._id && loan.lenderId !== user._id && user.role !== "admin")) throw new Error("Request not found or access denied");
+  const events = await ctx.db.query("automationEvents").withIndex("by_loan", q => q.eq("loanId", loanId)).order("desc").take(20);
+  const reminders = await ctx.db.query("reminders").withIndex("by_loan_date", q => q.eq("loanId", loanId)).order("desc").take(20);
+  return [
+    ...events.map(e => ({ kind: e.type, status: e.status, at: e.updatedAt })),
+    ...reminders.map(r => ({ kind: "reminder", status: r.status, at: r.updatedAt })),
+  ].sort((a, b) => b.at - a.at).slice(0, 20);
+} });

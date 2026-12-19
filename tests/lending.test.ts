@@ -111,6 +111,11 @@ describe("lending authorization and transitions", () => {
     await expect(borrower.mutation(api.loans.transition, { loanId, action: "approve" })).rejects.toThrow("Only the lender");
     await expect(other.mutation(api.loans.transition, { loanId, action: "return" })).rejects.toThrow("Request not found or access denied");
     await expect(other.mutation(api.tools.remove, { id: toolId })).rejects.toThrow("Listing not found or access denied");
+    await expect(other.query(api.loans.activity, { loanId })).rejects.toThrow("Request not found or access denied");
+    const activity = await borrower.query(api.loans.activity, { loanId });
+    expect(activity).toHaveLength(1);
+    expect(activity[0]).toMatchObject({ kind: "created", status: "pending" });
+    expect(Object.keys(activity[0]).sort()).toEqual(["at", "kind", "status"]);
     expect((await other.query(api.loans.mine, opts)).page).toEqual([]);
     expect((await other.query(api.loans.incoming, opts)).page).toEqual([]);
     await expect(t.query(makeFunctionReference<"query">("automationEvents:list"), {})).rejects.toThrow();

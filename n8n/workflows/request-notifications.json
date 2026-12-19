@@ -1,0 +1,352 @@
+{
+  "name": "LendLoop request notifications",
+  "nodes": [
+    {
+      "id": "webhook",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-events",
+        "responseMode": "lastNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "webhookId": "lendloop-events"
+    },
+    {
+      "id": "verify",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst headers = $json.headers || {};\nconst version = headers['x-lendloop-version'], keyId = headers['x-lendloop-key-id'];\nconst timestamp = headers['x-lendloop-timestamp'], nonce = headers['x-lendloop-nonce'], signature = headers['x-lendloop-signature'];\nconst expectedKeyId = $env.CONVEX_TO_N8N_KEY_ID, previousId = $env.CONVEX_TO_N8N_PREVIOUS_KEY_ID, previousSecret = $env.CONVEX_TO_N8N_PREVIOUS_SECRET;\nif (!!previousId !== !!previousSecret || (previousId && previousId === expectedKeyId)) throw Error('Invalid configuration');\nconst secret = keyId === expectedKeyId ? $env.CONVEX_TO_N8N_SECRET : keyId === previousId ? previousSecret : '';\nif (secret && secret === $env.N8N_TO_CONVEX_SECRET) throw Error('Invalid configuration');\nif (!/^https:\\/\\/[a-z0-9.-]+\\.convex\\.site$/.test($env.CONVEX_SITE_URL || '') || !/^application\\/json(?:\\s*;\\s*charset=utf-8)?$/i.test(headers['content-type'] || '')) throw Error('Invalid configuration');\nconst bytes = Buffer.from($input.first().binary?.data?.data || '', 'base64');\nif (!secret || !expectedKeyId || version !== 'v1' || !secret || !/^[A-Za-z0-9_-]{1,64}$/.test(keyId) || !/^(0|[1-9][0-9]{0,15})$/.test(timestamp || '') || !/^[A-Za-z0-9_-]{22,86}$/.test(nonce || '') || !/^[a-f0-9]{64}$/.test(signature || '') || Math.abs(Math.floor(Date.now()/1000)-Number(timestamp)) > 300 || bytes.length > 16384) throw Error('Invalid authentication');\nconst decodedNonce = Buffer.from(nonce, 'base64url');\nconst key = Buffer.from(secret, 'base64');\nif (decodedNonce.length < 16 || decodedNonce.length > 64 || decodedNonce.toString('base64url') !== nonce || key.length < 32 || key.toString('base64') !== secret) throw Error('Invalid authentication');\nconst signed = Buffer.concat([Buffer.from(`v1\\n${keyId}\\n${timestamp}\\n${nonce}\\nPOST\\n/webhook/lendloop-events\\n`), bytes]);\nconst expected = crypto.createHmac('sha256',key).update(signed).digest();\nif (!crypto.timingSafeEqual(expected, Buffer.from(signature,'hex'))) throw Error('Invalid authentication');\nlet event; try { event=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)); } catch { throw Error('Invalid payload'); }\nif (!event || typeof event !== 'object' || Array.isArray(event) || Object.keys(event).sort().join(',') !== 'eventId,loanId,recipientId,type' || Object.values(event).some(x => typeof x !== 'string' || !x.length || x.length > 160)) throw Error('Invalid payload');\nconst claimToken = crypto.randomBytes(16).toString('base64url');\nconst body = JSON.stringify({eventId:event.eventId,inboundKeyId:keyId,inboundNonce:nonce,claimToken});\nconst outKeyId = $env.N8N_TO_CONVEX_KEY_ID, outKey = Buffer.from($env.N8N_TO_CONVEX_SECRET || '', 'base64');\nif (!/^[A-Za-z0-9_-]{1,64}$/.test(outKeyId || '') || outKey.length < 32 || outKey.toString('base64') !== $env.N8N_TO_CONVEX_SECRET) throw Error('Invalid configuration');\nconst path='/automation/events/claim', ts=String(Math.floor(Date.now()/1000)), outNonce=crypto.randomBytes(16).toString('base64url');\nconst mac=crypto.createHmac('sha256',outKey).update(`v1\\n${outKeyId}\\n${ts}\\n${outNonce}\\nPOST\\n${path}\\n`).update(Buffer.from(body)).digest('hex');\nreturn [{json:{path,body,keyId:outKeyId,timestamp:ts,nonce:outNonce,signature:mac}}];\n"
+      }
+    },
+    {
+      "id": "claim",
+      "name": "Claim event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL + $json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-LendLoop-Version",
+              "value": "v1"
+            },
+            {
+              "name": "X-LendLoop-Key-Id",
+              "value": "={{ $json.keyId }}"
+            },
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Nonce",
+              "value": "={{ $json.nonce }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "if",
+      "name": "Already sent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        600,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "sent",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "sent",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "already",
+      "name": "Already processed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "return [{json:{status:'already_sent'}}];"
+      }
+    },
+    {
+      "id": "mock",
+      "name": "Mock notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nif (!/^https:\\/\\/[a-z0-9.-]+\\.convex\\.site$/.test($env.CONVEX_SITE_URL || '')) throw Error('Invalid configuration');\nif ($json.status !== 'claimed' || typeof $json.eventId !== 'string' || typeof $json.claimToken !== 'string') throw Error('Invalid claim');\nconst body=JSON.stringify({eventId:$json.eventId,claimToken:$json.claimToken}), path='/automation/events/mock';\nconst keyId=$env.N8N_TO_CONVEX_KEY_ID, key=Buffer.from($env.N8N_TO_CONVEX_SECRET || '', 'base64');\nif (!/^[A-Za-z0-9_-]{1,64}$/.test(keyId || '') || key.length < 32 || key.toString('base64') !== $env.N8N_TO_CONVEX_SECRET) throw Error('Invalid configuration');\nconst timestamp=String(Math.floor(Date.now()/1000)), nonce=crypto.randomBytes(16).toString('base64url');\nconst signature=crypto.createHmac('sha256',key).update(`v1\\n${keyId}\\n${timestamp}\\n${nonce}\\nPOST\\n${path}\\n`).update(Buffer.from(body)).digest('hex');\nreturn [{json:{path,body,keyId,timestamp,nonce,signature}}];\n"
+      }
+    },
+    {
+      "id": "emit",
+      "name": "Emit mock",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL + $json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-LendLoop-Version",
+              "value": "v1"
+            },
+            {
+              "name": "X-LendLoop-Key-Id",
+              "value": "={{ $json.keyId }}"
+            },
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Nonce",
+              "value": "={{ $json.nonce }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "prepare-result",
+      "name": "Prepare result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nif (!/^https:\\/\\/[a-z0-9.-]+\\.convex\\.site$/.test($env.CONVEX_SITE_URL || '')) throw Error('Invalid configuration');\nif ( typeof $json.eventId !== 'string' || typeof $json.claimToken !== 'string') throw Error('Invalid claim');\nconst body=JSON.stringify({eventId:$json.eventId,claimToken:$json.claimToken,outcome:'sent'}), path='/automation/events/result';\nconst keyId=$env.N8N_TO_CONVEX_KEY_ID, key=Buffer.from($env.N8N_TO_CONVEX_SECRET || '', 'base64');\nif (!/^[A-Za-z0-9_-]{1,64}$/.test(keyId || '') || key.length < 32 || key.toString('base64') !== $env.N8N_TO_CONVEX_SECRET) throw Error('Invalid configuration');\nconst timestamp=String(Math.floor(Date.now()/1000)), nonce=crypto.randomBytes(16).toString('base64url');\nconst signature=crypto.createHmac('sha256',key).update(`v1\\n${keyId}\\n${timestamp}\\n${nonce}\\nPOST\\n${path}\\n`).update(Buffer.from(body)).digest('hex');\nreturn [{json:{path,body,keyId,timestamp,nonce,signature}}];\n"
+      }
+    },
+    {
+      "id": "result",
+      "name": "Record result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1400,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL + $json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-LendLoop-Version",
+              "value": "v1"
+            },
+            {
+              "name": "X-LendLoop-Key-Id",
+              "value": "={{ $json.keyId }}"
+            },
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Nonce",
+              "value": "={{ $json.nonce }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Claim event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim event": {
+      "main": [
+        [
+          {
+            "node": "Already sent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already sent?": {
+      "main": [
+        [
+          {
+            "node": "Already processed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mock notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mock notification": {
+      "main": [
+        [
+          {
+            "node": "Emit mock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Emit mock": {
+      "main": [
+        [
+          {
+            "node": "Prepare result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare result": {
+      "main": [
+        [
+          {
+            "node": "Record result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none"
+  },
+  "active": false
+}

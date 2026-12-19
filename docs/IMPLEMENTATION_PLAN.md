@@ -1,6 +1,6 @@
 # Seven-phase implementation plan
 
-Status: Phase 2 implementation and development verification completed; Phase 3 has not started. Timebox the implementation to approximately three days; security and correctness take precedence over decorative UI. A phase is accepted only after the listed evidence exists. Approval is required before starting Phase 2; service provisioning and deployment require separate user approval.
+Status: Phases 2–5 implementation and development verification are recorded below. Phase 6 has not started. Timebox the implementation to approximately three days; security and correctness take precedence over decorative UI. A phase is accepted only after the listed evidence exists. Approval is required before starting a later phase; service provisioning and deployment require separate user approval.
 
 ## 1. Architecture and planning
 
@@ -42,22 +42,22 @@ Improve responsive/accessibility basics and helpful loading/empty/error states. 
 
 All boxes remain unchecked until implemented and verified; Phase 1 planning is not implementation.
 
-- [ ] Next.js App Router, strict TypeScript, Clerk, Convex, n8n, Compose and Tailwind; stable compatible versions and lockfile (2, 5).
-- [ ] Landing branding, exact tagline, Clerk sign-in, Convex-backed public list exposing only available tool names/categories (2–3).
-- [ ] Signed-in create/edit/delete own listings with name, category, condition, short description (3–4).
-- [ ] Browse availability and category filters; date-range borrow requests (3).
-- [ ] Approve/decline incoming requests; mark returned; My Listings, My Requests and Incoming Requests (3).
-- [ ] Users manage only own tools and participant requests within state transitions; server-side ownership and role checks prevent IDOR/escalation (3–4).
-- [ ] Admin removes any listing under integrity rules, views all loans and marks Trusted Lenders; secure provisioning (4).
-- [ ] Request-created/status-changed signed Convex → n8n notification to appropriate user via clearly logged mock, minimum data (5).
-- [ ] Daily protected overdue fetch/claim, borrower mock reminders and Convex result write-back (5).
-- [ ] HMAC-SHA256 in both directions, timestamp validation, durable replay protection, runtime-compatible timing-safe verification and secret isolation (5–6).
-- [ ] Idempotent write-backs, duplicate reminder prevention within documented distributed crash limits, bounded retries, visible failures and structured privacy-safe logs (5–6).
-- [ ] Runtime input validation, atomic overlapping booking protection, explicit state machine, data minimization and appropriate rate limiting (3–6).
-- [ ] Optional automation history per loan, if time permits (5).
+- [x] Next.js App Router, strict TypeScript, Clerk, Convex, n8n, Compose and Tailwind; stable compatible versions and lockfile (2, 5).
+- [x] Landing branding, exact tagline, Clerk sign-in, Convex-backed public list exposing only available tool names/categories (2–3).
+- [x] Signed-in create/edit/delete own listings with name, category, condition, short description (3–4).
+- [x] Browse availability and category filters; date-range borrow requests (3).
+- [x] Approve/decline incoming requests; mark returned; My Listings, My Requests and Incoming Requests (3).
+- [x] Users manage only own tools and participant requests within state transitions; server-side ownership and role checks prevent IDOR/escalation (3–4).
+- [x] Admin removes any listing under integrity rules, views all loans and marks Trusted Lenders; secure provisioning (4).
+- [x] Request-created/status-changed signed Convex → n8n notification to appropriate user via clearly logged mock, minimum data (5).
+- [x] Daily protected overdue fetch/claim, borrower mock reminders and Convex result write-back (5).
+- [x] HMAC-SHA256 in both directions, timestamp validation, durable replay protection, runtime-compatible timing-safe verification and secret isolation (5–6).
+- [x] Idempotent write-backs, duplicate reminder prevention within documented distributed crash limits, bounded retries, visible failures and structured privacy-safe logs (5–6).
+- [x] Runtime input validation, atomic overlapping booking protection, explicit state machine, data minimization and appropriate rate limiting (3–6).
+- [x] Optional automation history per loan, if time permits (5).
 - [ ] GitHub-ready repository, two sanitized workflow exports, Docker Compose, example environment variables and comprehensive README (5–7).
 - [ ] Architecture, security and privacy decisions, automated critical-functionality/authorization tests and production-readiness improvements (1, 6–7).
-- [ ] No unapproved external provisioning, deployment or paid resources; report all actual tests and unresolved gaps (all phases).
+- [x] No unapproved external provisioning, deployment or paid resources; report all actual tests and unresolved gaps (all phases).
 
 ## Production-readiness follow-up
 
@@ -106,3 +106,11 @@ Final checks on the Phase 3 changes: `npm run lint`, `npm run typecheck`, `npm t
 Reviewed public and protected Convex functions, client projections, UTC date and state rules, event creation, environment usage, web headers and dependencies. Added per-user transactional fixed-window limits of 10 successful listings and 20 successful borrowing requests per hour; rejected attempts do not consume quota. Unauthorized cross-user listing and unrelated-loan operations no longer distinguish missing records. Added response headers without imposing an untested CSP. Expanded isolated negative tests, including privilege injection, anonymous access, event endpoint denial, inclusive date boundaries and quota reset. Production anonymous/failed-attempt throttling, HSTS and a tested CSP remain open; the local test backend does not prove real-deployment concurrency. Automation events remain pending with no n8n delivery.
 
 Phase 4 verification: the updated functions synchronized to the existing development deployment; an unauthenticated public client was denied access to the internal role mutation. `npm run lint`, webpack `npm run build`, `npm run typecheck`, and `npm test` passed (nine isolated test cases). Both full and production-only `npm audit` reported zero advisories at the time of the check. A local HTTP response included the three configured security headers. Clerk browser authentication was not re-tested after the header change. An initial typecheck failed because Next.js development-generated type files disappeared during the check; the subsequent build and complete typecheck passed. No real multi-client concurrency test or n8n work was performed.
+
+## Phase 5 implementation and verification
+
+Pinned n8n 3.6.8 runs from Compose with persistent storage, a local encryption key and a loopback-only editor. Request-notification and daily-reminder workflows are exported under `n8n/workflows/`. Convex and n8n sign both directions with independent HMAC-SHA256 keys, timestamps and durable nonces. A default-deny path filter sits in front of a development Cloudflare Quick Tunnel so hosted Convex can reach only `POST /webhook/lendloop-events`.
+
+A 15-second dispatcher timeout aborted real webhook deliveries while n8n was still completing the claim, mock and result round trip. Dispatch now waits 45 seconds, n8n HTTP calls wait 30 seconds, and a cancelled or created request was observed to reach `sent` on the first dispatch. Isolated tests cover signing, replay, idempotent write-back, returned-loan exclusion, reminder uniqueness and bounded delivery failure. Live checks rejected unsigned Convex HTTP calls, rejected unsigned/tampered/expired/replayed n8n webhook calls, accepted a fresh retry of an already-sent event, delivered a real request notification through the tunnel, ran the reminder workflow against a temporary overdue fixture, and confirmed a second reminder run created no additional reminder. Temporary fixture helpers and synthetic records were removed afterward. `ALLOW_DEVELOPMENT_FIXTURES` is unset, and the fixture functions are no longer present.
+
+`npm test` (21 tests), `npm run lint`, `npm run typecheck` and `npm run build` passed after the timeout fix. Browser sign-in activity was not re-checked in this closeout; participant activity was verified through authorized Convex queries. n8n invalid webhook calls fail closed with a generic workflow error rather than a structured 401. There is no dedicated n8n error workflow. Quick Tunnel URLs are temporary. Phase 6 has not started.

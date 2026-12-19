@@ -1,0 +1,397 @@
+{
+  "name": "LendLoop daily overdue reminders",
+  "nodes": [
+    {
+      "id": "schedule",
+      "name": "Daily UTC",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "manual",
+      "name": "Manual test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        150
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "claim-code",
+      "name": "Prepare claim",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        50
+      ],
+      "parameters": {
+        "jsCode": "const crypto=require('crypto');\nif (!/^https:\\/\\/[a-z0-9.-]+\\.convex\\.site$/.test($env.CONVEX_SITE_URL || '')) throw Error('Invalid configuration');\nfunction signed(path, payload, extra={}) {\n const body=JSON.stringify(payload), keyId=$env.N8N_TO_CONVEX_KEY_ID, key=Buffer.from($env.N8N_TO_CONVEX_SECRET || '', 'base64');\n if (!/^[A-Za-z0-9_-]{1,64}$/.test(keyId || '') || key.length < 32 || key.toString('base64') !== $env.N8N_TO_CONVEX_SECRET) throw Error('Invalid configuration');\n const timestamp=String(Math.floor(Date.now()/1000)), nonce=crypto.randomBytes(16).toString('base64url');\n const signature=crypto.createHmac('sha256',key).update(`v1\\n${keyId}\\n${timestamp}\\n${nonce}\\nPOST\\n${path}\\n`).update(Buffer.from(body)).digest('hex');\n return {path,body,keyId,timestamp,nonce,signature,...extra};\n}\n\nconst count=Number($json.count||0); if(count>=100)throw Error('Reminder run cap reached'); const cursor=$json.cursor||null; const claimToken=crypto.randomBytes(16).toString('base64url'); return [{json:signed('/automation/reminders/claim',{cursor,limit:1,claimToken},{count})}];"
+      }
+    },
+    {
+      "id": "claim",
+      "name": "Claim reminders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        50
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL + $json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-LendLoop-Version",
+              "value": "v1"
+            },
+            {
+              "name": "X-LendLoop-Key-Id",
+              "value": "={{ $json.keyId }}"
+            },
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Nonce",
+              "value": "={{ $json.nonce }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "if",
+      "name": "Has claim?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        600,
+        50
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "has-claim",
+              "leftValue": "={{ $json.claims.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "mock-code",
+      "name": "Prepare mock",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "const crypto=require('crypto');\nif (!/^https:\\/\\/[a-z0-9.-]+\\.convex\\.site$/.test($env.CONVEX_SITE_URL || '')) throw Error('Invalid configuration');\nfunction signed(path, payload, extra={}) {\n const body=JSON.stringify(payload), keyId=$env.N8N_TO_CONVEX_KEY_ID, key=Buffer.from($env.N8N_TO_CONVEX_SECRET || '', 'base64');\n if (!/^[A-Za-z0-9_-]{1,64}$/.test(keyId || '') || key.length < 32 || key.toString('base64') !== $env.N8N_TO_CONVEX_SECRET) throw Error('Invalid configuration');\n const timestamp=String(Math.floor(Date.now()/1000)), nonce=crypto.randomBytes(16).toString('base64url');\n const signature=crypto.createHmac('sha256',key).update(`v1\\n${keyId}\\n${timestamp}\\n${nonce}\\nPOST\\n${path}\\n`).update(Buffer.from(body)).digest('hex');\n return {path,body,keyId,timestamp,nonce,signature,...extra};\n}\n\nconst claim=$json.claims?.[0]; if(!claim || typeof claim.reminderId!=='string' || typeof claim.claimToken!=='string')throw Error('Invalid claim'); return [{json:signed('/automation/reminders/mock',{reminderId:claim.reminderId,claimToken:claim.claimToken})}];"
+      }
+    },
+    {
+      "id": "mock",
+      "name": "Emit reminder mock",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL + $json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-LendLoop-Version",
+              "value": "v1"
+            },
+            {
+              "name": "X-LendLoop-Key-Id",
+              "value": "={{ $json.keyId }}"
+            },
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Nonce",
+              "value": "={{ $json.nonce }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "result-code",
+      "name": "Prepare result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "const crypto=require('crypto');\nif (!/^https:\\/\\/[a-z0-9.-]+\\.convex\\.site$/.test($env.CONVEX_SITE_URL || '')) throw Error('Invalid configuration');\nfunction signed(path, payload, extra={}) {\n const body=JSON.stringify(payload), keyId=$env.N8N_TO_CONVEX_KEY_ID, key=Buffer.from($env.N8N_TO_CONVEX_SECRET || '', 'base64');\n if (!/^[A-Za-z0-9_-]{1,64}$/.test(keyId || '') || key.length < 32 || key.toString('base64') !== $env.N8N_TO_CONVEX_SECRET) throw Error('Invalid configuration');\n const timestamp=String(Math.floor(Date.now()/1000)), nonce=crypto.randomBytes(16).toString('base64url');\n const signature=crypto.createHmac('sha256',key).update(`v1\\n${keyId}\\n${timestamp}\\n${nonce}\\nPOST\\n${path}\\n`).update(Buffer.from(body)).digest('hex');\n return {path,body,keyId,timestamp,nonce,signature,...extra};\n}\n\nif(typeof $json.reminderId!=='string'||typeof $json.claimToken!=='string')throw Error('Invalid claim'); return [{json:signed('/automation/reminders/result',{reminderId:$json.reminderId,claimToken:$json.claimToken,outcome:'sent'})}];"
+      }
+    },
+    {
+      "id": "result",
+      "name": "Record reminder result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1400,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL + $json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-LendLoop-Version",
+              "value": "v1"
+            },
+            {
+              "name": "X-LendLoop-Key-Id",
+              "value": "={{ $json.keyId }}"
+            },
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Nonce",
+              "value": "={{ $json.nonce }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "continue",
+      "name": "Next page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        50
+      ],
+      "parameters": {
+        "jsCode": "const batch=$('Claim reminders').last().json; const prior=$('Prepare claim').last().json; if(batch.done)return []; if(typeof batch.cursor!=='string')throw Error('Invalid continuation'); return [{json:{cursor:batch.cursor,count:Number(prior.count)+1}}];"
+      }
+    }
+  ],
+  "connections": {
+    "Daily UTC": {
+      "main": [
+        [
+          {
+            "node": "Prepare claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual test": {
+      "main": [
+        [
+          {
+            "node": "Prepare claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare claim": {
+      "main": [
+        [
+          {
+            "node": "Claim reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim reminders": {
+      "main": [
+        [
+          {
+            "node": "Has claim?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has claim?": {
+      "main": [
+        [
+          {
+            "node": "Prepare mock",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Next page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare mock": {
+      "main": [
+        [
+          {
+            "node": "Emit reminder mock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Emit reminder mock": {
+      "main": [
+        [
+          {
+            "node": "Prepare result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare result": {
+      "main": [
+        [
+          {
+            "node": "Record reminder result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record reminder result": {
+      "main": [
+        [
+          {
+            "node": "Next page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Next page": {
+      "main": [
+        [
+          {
+            "node": "Prepare claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none"
+  },
+  "active": false
+}
