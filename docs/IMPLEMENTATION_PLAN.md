@@ -1,6 +1,6 @@
 # Seven-phase implementation plan
 
-Status: Phases 2–5 implementation and development verification are recorded below. Phase 6 has not started. Timebox the implementation to approximately three days; security and correctness take precedence over decorative UI. A phase is accepted only after the listed evidence exists. Approval is required before starting a later phase; service provisioning and deployment require separate user approval.
+Status: Phases 2–7 implementation and development verification are recorded below. Deployment has not been performed and still requires explicit approval. Timebox the implementation to approximately three days; security and correctness take precedence over decorative UI. A phase is accepted only after the listed evidence exists.
 
 ## 1. Architecture and planning
 
@@ -55,8 +55,8 @@ All boxes remain unchecked until implemented and verified; Phase 1 planning is n
 - [x] Idempotent write-backs, duplicate reminder prevention within documented distributed crash limits, bounded retries, visible failures and structured privacy-safe logs (5–6).
 - [x] Runtime input validation, atomic overlapping booking protection, explicit state machine, data minimization and appropriate rate limiting (3–6).
 - [x] Optional automation history per loan, if time permits (5).
-- [ ] GitHub-ready repository, two sanitized workflow exports, Docker Compose, example environment variables and comprehensive README (5–7).
-- [ ] Architecture, security and privacy decisions, automated critical-functionality/authorization tests and production-readiness improvements (1, 6–7).
+- [x] GitHub-ready repository, two sanitized workflow exports, Docker Compose, example environment variables and comprehensive README (5–7).
+- [x] Architecture, security and privacy decisions, automated critical-functionality/authorization tests and production-readiness notes (1, 6–7).
 - [x] No unapproved external provisioning, deployment or paid resources; report all actual tests and unresolved gaps (all phases).
 
 ## Production-readiness follow-up
@@ -113,4 +113,18 @@ Pinned n8n 3.6.8 runs from Compose with persistent storage, a local encryption k
 
 A 15-second dispatcher timeout aborted real webhook deliveries while n8n was still completing the claim, mock and result round trip. Dispatch now waits 45 seconds, n8n HTTP calls wait 30 seconds, and a cancelled or created request was observed to reach `sent` on the first dispatch. Isolated tests cover signing, replay, idempotent write-back, returned-loan exclusion, reminder uniqueness and bounded delivery failure. Live checks rejected unsigned Convex HTTP calls, rejected unsigned/tampered/expired/replayed n8n webhook calls, accepted a fresh retry of an already-sent event, delivered a real request notification through the tunnel, ran the reminder workflow against a temporary overdue fixture, and confirmed a second reminder run created no additional reminder. Temporary fixture helpers and synthetic records were removed afterward. `ALLOW_DEVELOPMENT_FIXTURES` is unset, and the fixture functions are no longer present.
 
-`npm test` (21 tests), `npm run lint`, `npm run typecheck` and `npm run build` passed after the timeout fix. Browser sign-in activity was not re-checked in this closeout; participant activity was verified through authorized Convex queries. n8n invalid webhook calls fail closed with a generic workflow error rather than a structured 401. There is no dedicated n8n error workflow. Quick Tunnel URLs are temporary. Phase 6 has not started.
+`npm test` (21 tests), `npm run lint`, `npm run typecheck` and `npm run build` passed after the timeout fix. Browser sign-in activity was not re-checked in this closeout; participant activity was verified through authorized Convex queries. n8n invalid webhook calls fail closed with a generic workflow error rather than a structured 401. There is no dedicated n8n error workflow. Quick Tunnel URLs are temporary. Phase 6 had not started at that closeout.
+
+## Phase 6 testing and security audit
+
+Isolated tests now cover remaining validators, public and signed-in projections, unprovisioned callers, lender returns, admin activity, role revocation, date-span and one-year start bounds, UTC overdue reminder eligibility, expired event-lease recovery, HMAC method/query/content-type/future-timestamp cases, unsigned and misconfigured HTTP routes, and signed claim/mock/result retries. Authorization review confirmed public Convex functions check identity and database role or ownership; role grants and automation write paths remain internal. Workflow exports contain `$env` references and no credential objects. Application logs are limited to mock notification operation ID, opaque recipient ID and type.
+
+Verification on 2026-12-20: `npm run lint`, `npm test` (31 tests), `npm run typecheck` and `npm run build` passed. Full and production-only `npm audit` reported zero advisories. `.env.local` and `.env.n8n` remain Git-ignored. A credential-pattern scan of tracked source found no matches. Deployed function metadata listed 18 public functions, 13 internal functions, six POST automation HTTP routes, and no fixture helpers. Live anonymous `tools:publicList` returned only name and category. Live anonymous `users:me`, `admin:users`, `tools:browse` and `loans:mine` were rejected. Live unsigned POSTs to all six Convex HTTP routes returned 401, and GET returned 404. On `/automation/events/claim`, tampered, expired, query-string and oversized unsigned POSTs also returned 401. Local n8n and both workflows were active. An unsigned n8n webhook returned 500. The development tunnel rejected editor, REST and GET paths and forwarded only the webhook POST, which also failed closed unsigned.
+
+No critical vulnerability requiring a code change was found. Remaining limitations: the public list filters unavailable tools after pagination, so a page can be shorter than requested; competing approvals were tested only in the isolated backend; a signed live n8n delivery and reminder rerun were not repeated in this audit; browser activity UI and Clerk sign-in were not re-checked; the internal role mutation was not re-invoked; n8n still returns a generic 500 for invalid webhooks; Quick Tunnel URLs remain temporary; admin member lists still show Convex IDs only; ESLint 9 remains unsupported. `npm ci` was not re-run. Phase 7 had not started at that audit.
+
+## Phase 7 UI polish, documentation, and handoff
+
+The signed-out and signed-in views now include a skip link, clearer loading and empty states, button types, stronger text contrast, and helper text for listing and date limits. When availability filtering shortens a public or personal listing page, the UI keeps requesting pages until it has a full page or the list is exhausted. Unused Phase 2 profile UI was removed. README, operator runbook, and deployment notes now describe setup, roles, n8n, verification, residual risks, and the fact that deployment was not performed.
+
+Verification on 2026-12-20: `npm test` (32 tests), `npm run lint`, `npm run typecheck`, and `npm run build` passed. In the browser, the signed-out home page showed the tagline, Sign in, and the public tools Sauce Pan and Bosch Cordless drill with name and category only. The Clerk sign-in modal opened and closed. The skip-link target `#main` was present. A 390px-wide viewport stacked the landing layout without horizontal overflow. Signed-in listing, request, return, admin, and activity flows were not re-exercised in this browser session because the browser was signed out. `npm ci` was not re-run. No deployment, paid resource, or Git commit was made. Remaining limitations are the same as the Phase 6 audit, plus the signed-in browser flows not rechecked here.

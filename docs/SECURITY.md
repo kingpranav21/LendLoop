@@ -76,3 +76,11 @@ n8n verifies Convex-to-n8n signatures with `crypto.timingSafeEqual` and then cla
 Signing secrets are stored in Convex environment variables and `.env.n8n`. Workflow exports reference `$env` and contain no secret values. Mock notifications store an operation ID, opaque recipient ID and type. Participant activity returns only kind, status and time.
 
 Code-node access to `crypto` and process environment is enabled for this local trusted-owner setup. That is not production isolation. A healthcare production deployment would keep n8n off the public internet, use private ingress, rotate directional keys, retain auditable delivery records, and send only the minimum necessary fields through a reviewed provider. This prototype does not collect health information and is not HIPAA-compliant.
+
+## Phase 6 audit status
+
+The Phase 6 review covered public and internal function visibility, ownership and admin checks, projections, signed HTTP routes, workflow exports, tracked secrets, mock logs and dependency advisories. No critical issue requiring an application code change was found. Live unsigned Convex HTTP calls failed closed. Workflow exports remain free of credential values. Remaining risks are the temporary public tunnel, trusted local n8n Code-node secret access, generic n8n webhook errors, ID-only admin member lists, unproven real multi-client overlap, and public-list pages that can shrink after availability filtering. This audit does not establish production readiness.
+
+## Phase 7 handoff status
+
+Phase 7 added reviewer documentation and UI loading behavior. It did not change authorization, signing, or secret handling. Deployment remains unapproved and undone. See [DEPLOYMENT.md](DEPLOYMENT.md) for the undeployed production sequence and remaining production gaps.

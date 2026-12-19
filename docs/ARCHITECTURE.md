@@ -1,6 +1,6 @@
 # LendLoop architecture
 
-Status: core lending, focused security controls, and signed n8n mock automation are implemented for local development. Scope is a small modular monolith, not an attempt at a full lending marketplace. Product and security decisions are shared with [SECURITY.md](SECURITY.md); execution and traceability are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+Status: core lending, focused security controls, signed n8n mock automation, the Phase 6 audit, and Phase 7 handoff docs are implemented for local development. Deployment has not been performed. Scope is a small modular monolith, not an attempt at a full lending marketplace. Product and security decisions are shared with [SECURITY.md](SECURITY.md); execution and traceability are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Operator steps are in [RUNBOOK.md](RUNBOOK.md); undeployed production notes are in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## System and responsibilities
 
@@ -141,3 +141,11 @@ Request transitions commit an outbox event and, when `AUTOMATION_DISPATCH_ENABLE
 Hosted Convex reaches local n8n through a development Cloudflare Quick Tunnel aimed at a default-deny path filter. The n8n editor remains on localhost. Dispatch waits up to 45 seconds for the full webhook round trip; n8n waits up to 30 seconds for each Convex HTTP call. A one-minute sweeper recovers due pending or processing events and expires reminder leases.
 
 There is no separate n8n error workflow. Terminal failure is stored on the Convex event or reminder and shown in participant activity. n8n execution payloads are not retained. Exactly-once delivery is not claimed: a crash after mock emission and before result write-back can retry the mock step, while the mock table remains unique by operation ID. Temporary development fixture helpers used for overdue-reminder checks are not part of the submitted application.
+
+## Phase 6 verification status
+
+Automated tests cover validators, projections, authorization, state transitions, date bounds, signing, replay, retries and reminder uniqueness in an isolated backend. Live checks confirmed anonymous public projections, rejected unauthenticated protected queries, fail-closed Convex HTTP routes, active local workflows and the tunnel path filter. Real multi-client overlap and a full browser journey were not re-run in this phase. The anonymous public list still filters unavailable tools after pagination.
+
+## Phase 7 handoff status
+
+The UI keeps loading additional listing pages when availability or deletion filtering shortens a page. README, runbook, and deployment notes describe local setup and residual risks. The signed-out landing page was checked in the browser. Signed-in flows were not rechecked in the Phase 7 browser session. Deployment was documented only.

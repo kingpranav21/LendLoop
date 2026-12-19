@@ -2,67 +2,130 @@
 
 Borrow what you need. Lend what you don't.
 
-LendLoop provides a development authentication integration, the core tool-lending flows, and signed n8n mock notifications. See [the implementation plan](docs/IMPLEMENTATION_PLAN.md) for verification results and remaining limitations.
+LendLoop is a neighborhood tool-lending app. Anyone can see the names and categories of tools that are available today. Signed-in neighbors can list tools, request loans, approve or decline requests, and mark returns. Administrators can review loans, remove listings, and mark trusted lenders. Request activity is delivered through signed n8n workflows as clearly labeled mock notifications.
 
-## Prerequisites and setup
+This repository is a production-minded prototype. It is not deployed, and it is not a regulated healthcare system.
 
-Use Node.js 20.9 or later (the local install used Node 24.15.0). Install the pinned dependencies with `npm ci`. Obtain authorization before creating any external project. Configure a Clerk application and a Convex development deployment following the [Convex Clerk integration guide](https://docs.convex.dev/auth/clerk). Copy `.env.example` to `.env.local` and fill in the Clerk keys and Convex URL. Set `CLERK_JWT_ISSUER_DOMAIN` in the Convex deployment environment to the Clerk frontend API URL, activate the Convex integration in Clerk, and run `npx convex dev` to synchronize functions and generate the required `convex/_generated` files. Never commit credentials. The CLI requires a configured deployment for code generation.
+## What a reviewer can run
 
-Run `npm run dev` to start locally, `npm run lint`, `npm run typecheck`, and `npm run build` for checks. Real development sign-in, sign-out, Convex identity verification and a temporary administrator grant and revocation have been checked. Do not use this draft in production. The operator role mutation requires a separately controlled audit record and a verified authenticated operator procedure before use.
+| Check | Command |
+| --- | --- |
+| Install pinned dependencies | `npm ci` |
+| Isolated function tests | `npm test` |
+| Lint | `npm run lint` |
+| Strict typecheck | `npm run typecheck` |
+| Production build | `npm run build` |
+| Local app | `npm run dev` then open http://localhost:3000 |
 
-## Current development verification
+Recorded verification lives in [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md). Security decisions are in [docs/SECURITY.md](docs/SECURITY.md). Architecture is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Operator tasks are in [docs/RUNBOOK.md](docs/RUNBOOK.md). Deployment steps are documented in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and have not been executed.
 
-The Convex development sync and official code generation succeeded. Real sign-in and sign-out were confirmed, and anonymous access to the protected `users:me` query was rejected. A clean `npm ci`, lint, typecheck, and `npm run build` passed. The build uses webpack because Turbopack could not bind its worker port in this sandbox, even after an elevated retry. The installed ESLint 9 release reports that it is unsupported; plan a supported upgrade and compatibility verification. See the implementation plan for details.
+## Prerequisites
 
-## Development role administration
+- Node.js 20.9 or later. Local verification used Node 24.15.0.
+- npm with the committed `package-lock.json`.
+- A Clerk application and a Convex development deployment. Create these only with authorization.
+- Docker Desktop, if you want the local n8n workflows.
 
-Role changes are possible only via an authenticated deployment operator invoking the internal `operators:setRole` mutation with the exact issuer and subject of an already provisioned user, the target `role` (`admin` or `user`), and an `operator` label. Use Convex's deployment-restricted CLI or dashboard tooling; never make the function public. The mutation records the target, old and new roles, time and operator-supplied label atomically. The label is not independently authenticated: correlate it with provider access records and maintain an access-controlled operator audit. Do not place identity details or credentials in shared logs or shell history. Verify the intended target and resulting role before use. The development test account was restored to `user` after bootstrap verification.
+Do not commit `.env.local`, `.env.n8n`, Clerk secrets, Convex deploy keys, HMAC secrets, the n8n encryption key, tunnel URLs, or n8n owner credentials.
 
-## Using the lending app
+## First-time setup
 
-Run `npm run dev`, open <http://localhost:3000>, and sign in. List a tool from the header; another signed-in account can request it from Browse Tools. Lenders decide requests in Incoming Requests. Borrowers can cancel pending requests in My Requests, and either participant can mark an approved loan returned. Listings with an approved loan cannot be removed; removing a listing cancels its pending requests and preserves history. Dates are inclusive UTC calendar dates, up to 31 days long, and the start must be within the next year. Each tool is limited to 100 combined pending and approved requests.
+1. Install dependencies:
 
-Administrators see the Admin control after an operator grants their database role. The Admin view displays account IDs for trusted-lender management and all loans; an administrator can remove listings in Browse Tools. Browse shows lender IDs only to administrators so they can match a listing to an account. Role grants remain operator-only. Use `npm test` for isolated Convex function tests; they use a test backend and do not create data in the development deployment.
+```sh
+npm ci
+```
 
-Authenticated creation is limited to 10 listings and 20 borrowing requests per account per fixed hour; only committed operations count. Anonymous edge protection and limits on rejected attempts remain production work. The production build uses webpack because Turbopack worker port binding failed in the sandbox. The existing unsupported ESLint 9 version remains a maintenance item.
+2. Copy the example files and fill in real values locally:
 
-Each request transition writes a durable automation event. After dispatch is enabled, Convex sends that event to n8n, n8n records a clearly labeled mock notification, and participants can open **View activity** on My Requests or Incoming Requests. Activity shows only kind, status and time.
+```sh
+cp .env.example .env.local
+cp .env.n8n.example .env.n8n
+```
 
-Security review details, abuse-control limitations, and the healthcare-context note are in [SECURITY.md](docs/SECURITY.md).
+3. Configure Clerk and Convex using the [Convex Clerk integration guide](https://docs.convex.dev/auth/clerk).
+   - Put the Clerk publishable key, Clerk secret key, and Convex URL in `.env.local`.
+   - Set `CLERK_JWT_ISSUER_DOMAIN` in the Convex deployment environment to the Clerk frontend API URL.
+   - Activate the Convex integration in the Clerk dashboard.
 
-## n8n automation setup
+4. Generate Convex types and sync functions:
+
+```sh
+npx convex dev
+```
+
+5. Start the app:
+
+```sh
+npm run dev
+```
+
+If `NEXT_PUBLIC_CONVEX_URL` is missing, the app shows a configuration error instead of a blank page.
+
+## Using the app
+
+1. Open http://localhost:3000. Signed-out visitors see available tool names and categories only.
+2. Sign in. The first successful Convex session creates a default user account.
+3. Use **List a tool** to share an item. Names can be up to 80 characters. Descriptions can be up to 500 characters. Do not enter sensitive personal or health information.
+4. Another account can open **Browse Tools**, filter by category, and request a tool.
+5. The lender uses **Incoming Requests** to approve or decline. The borrower can cancel a pending request in **My Requests**. Either participant can mark an approved loan returned.
+6. **View activity** shows mock notification kind, status, and time.
+
+Dates are inclusive UTC calendar dates. A request can span at most 31 days, and the start date must be within the next year. A listing with an approved loan cannot be removed. Removing a listing cancels its pending requests.
+
+Administrators see an **Admin** control after an operator grants the database role. The Admin view lists member account IDs and all loans. Lender IDs appear on Browse Tools only for administrators. Role grants are operator-only.
+
+Authenticated users can create 10 listings and 20 borrowing requests per account per hour. Only successful operations count.
+
+## Accounts, roles, and admin access
+
+There is no separate admin login and no email allow-list. After the intended administrator signs in once, an operator grants the role with the verified Clerk issuer and subject:
+
+```sh
+npx convex run operators:setRole '{"issuer":"https://<clerk-frontend-api>","subject":"user_...","operator":"<your-operator-label>","role":"admin"}'
+```
+
+Use the same mutation with `"role":"user"` to revoke admin. See [docs/RUNBOOK.md](docs/RUNBOOK.md). The operator label is stored for audit, but it is not independently authenticated. Correlate it with Convex or Clerk operator access records.
+
+Trusted lender is a separate flag from admin. Administrators mark it in the Admin view.
+
+## Tests
+
+`npm test` runs Vitest against an isolated Convex test backend. The tests cover listing validation, public projections, ownership, admin checks, loan transitions, date bounds, competing approvals in the test backend, HMAC signing, replay protection, reminder uniqueness, and webhook path filtering.
+
+These tests do not write to the development deployment. They also do not prove real multi-client races on the hosted Convex deployment.
+
+## n8n mock notifications
 
 LendLoop uses self-hosted n8n 3.6.8 for two workflows:
 
 - Request notifications, triggered by a signed Convex webhook.
 - Daily overdue reminders, scheduled for 09:00 UTC, with a manual trigger for demos.
 
-Notifications are mock records in Convex plus a structured Convex log line. No email, SMS or Slack provider is configured.
+Notifications are mock records in Convex plus a structured Convex log line. No email, SMS, or Slack provider is configured.
 
-### Docker and n8n
+### Start n8n
 
-Install Docker Desktop and wait until the engine is running. Copy `.env.n8n.example` to `.env.n8n`. Generate independent values locally:
+Generate independent local secrets:
 
 ```sh
 openssl rand -hex 32   # N8N_ENCRYPTION_KEY
 openssl rand -base64 32
 ```
 
-Use one base64 value for `CONVEX_TO_N8N_SECRET` and a different base64 value for `N8N_TO_CONVEX_SECRET`. Set non-secret key IDs such as `convex-v1` and `n8n-v1`. Set `CONVEX_SITE_URL` to the deployment `https://<deployment>.convex.site` URL. Do not commit `.env.n8n`. Keep `N8N_ENCRYPTION_KEY` stable; losing it makes stored n8n credentials unreadable.
-
-Start n8n:
+Use one base64 value for `CONVEX_TO_N8N_SECRET` and a different base64 value for `N8N_TO_CONVEX_SECRET`. Set non-secret key IDs such as `convex-v1` and `n8n-v1`. Set `CONVEX_SITE_URL` to `https://<deployment>.convex.site`. Keep `N8N_ENCRYPTION_KEY` stable.
 
 ```sh
 docker compose --env-file .env.n8n up -d
 ```
 
-The editor is bound to <http://127.0.0.1:5678>. Create the local owner account and keep those credentials private. Local HTTP uses `N8N_SECURE_COOKIE=false`; do not publish port 5678. Stop with `docker compose --env-file .env.n8n stop`. Avoid deleting the `n8n_data` volume unless you intend to reset n8n.
+The editor is bound to http://127.0.0.1:5678. Create the local owner account and keep those credentials private. Do not publish port 5678. Stop with `docker compose --env-file .env.n8n stop`. Avoid deleting the `n8n_data` volume unless you intend to reset n8n.
 
-Compose also enables Node `crypto` in Code nodes and allows those trusted local workflows to read the signing environment variables. That is acceptable only because the editor stays on localhost and the owner account is trusted.
+Compose enables Node `crypto` in Code nodes and lets those trusted local workflows read signing environment variables. That is acceptable only because the editor stays on localhost and the owner account is trusted.
 
-### Convex environment
+### Convex automation environment
 
-Set these on the Convex development deployment, never in `NEXT_PUBLIC_` variables:
+Set these on the Convex deployment, never in `NEXT_PUBLIC_` variables:
 
 - `CONVEX_TO_N8N_KEY_ID` and `CONVEX_TO_N8N_SECRET`
 - `N8N_TO_CONVEX_KEY_ID` and `N8N_TO_CONVEX_SECRET`
@@ -72,15 +135,7 @@ Set these on the Convex development deployment, never in `NEXT_PUBLIC_` variable
 
 The two directional secrets must differ. Hosted Convex cannot call `localhost`, so the webhook URL must be a public HTTPS address.
 
-### Workflow import, credentials and activation
-
-Import the sanitized exports:
-
-```sh
-docker compose --env-file .env.n8n exec -T n8n n8n import:workflow --input=/tmp/request-notifications.json
-```
-
-Copy files into the container first with `docker cp`, for example:
+### Import and activate workflows
 
 ```sh
 docker cp n8n/workflows/request-notifications.json lendloop-n8n-1:/tmp/request-notifications.json
@@ -88,21 +143,13 @@ docker cp n8n/workflows/daily-reminders.json lendloop-n8n-1:/tmp/daily-reminders
 docker compose --env-file .env.n8n exec -T n8n n8n import:workflow --input=/tmp/request-notifications.json
 docker compose --env-file .env.n8n exec -T n8n n8n import:workflow --input=/tmp/daily-reminders.json
 docker compose --env-file .env.n8n exec -T n8n n8n list:workflow
-```
-
-The exports contain no credentials. Signing secrets come from the n8n container environment. After import, publish/activate each workflow:
-
-```sh
 docker compose --env-file .env.n8n exec -T n8n n8n publish:workflow --id=<workflow-id>
-```
-
-Imported workflows start inactive. Confirm both appear as active before testing. If you reimport or republish, restart n8n so the production webhook loads the new version:
-
-```sh
 docker compose --env-file .env.n8n restart n8n
 ```
 
-### Webhook connectivity
+The exports contain no credentials. Imported workflows start inactive. Restart n8n after publishing so the production webhook loads the new version.
+
+### Development tunnel
 
 For local development with hosted Convex, expose only `POST /webhook/lendloop-events`:
 
@@ -113,43 +160,55 @@ docker run -d --name lendloop-quick-tunnel --network lendloop_default \
 docker logs lendloop-quick-tunnel
 ```
 
-Cloudflare Quick Tunnels need no account and are for development only. Copy the generated `https://*.trycloudflare.com` URL into `CONVEX_TO_N8N_WEBHOOK_URL` with path `/webhook/lendloop-events`. Do not commit that URL. The path filter forwards only that POST route and rejects the editor, REST API, test webhooks, other methods and oversized bodies.
+Cloudflare Quick Tunnels need no account and are for development only. Copy the generated `https://*.trycloudflare.com` URL into `CONVEX_TO_N8N_WEBHOOK_URL` with path `/webhook/lendloop-events`. Do not commit that URL. Restarting the tunnel usually creates a new URL.
 
-Stop the tunnel with `docker stop lendloop-quick-tunnel && docker rm lendloop-quick-tunnel`. Restarting the tunnel usually creates a new URL; update Convex afterward. Do not point a tunnel at port 5678.
+Stop the tunnel with `docker stop lendloop-quick-tunnel && docker rm lendloop-quick-tunnel`. Do not point a tunnel at port 5678.
 
 ### Manual demonstration
 
-1. Start the Next.js app, n8n, the path filter and the tunnel.
-2. Sign in as two accounts. Create a listing, request it, then approve, decline, cancel or return it.
-3. Open **View activity** on the loan. A successful run shows the notification as `sent`.
-4. Trigger reminders without waiting for 09:00 UTC: in the n8n editor open **LendLoop daily overdue reminders** and use **Manual test**, or run:
+1. Start the Next.js app, n8n, the path filter, and the tunnel.
+2. Sign in as two accounts. Create a listing, request it, then approve, decline, cancel, or return it.
+3. Open **View activity**. A successful run shows the notification as `sent`.
+4. Trigger reminders without waiting for 09:00 UTC:
 
 ```sh
 docker compose --env-file .env.n8n exec -T -e N8N_RUNNERS_BROKER_PORT=5680 n8n n8n execute --id=<reminder-workflow-id>
 ```
 
-A loan is overdue only when it is still `approved` and its inclusive UTC `endDate` is before today. Returned loans are excluded. A second run on the same UTC day does not create another reminder for that loan.
+A loan is overdue only when it is still `approved` and its inclusive UTC `endDate` is before today. A second run on the same UTC day does not create another reminder for that loan. Overdue dates cannot be created through the normal request form.
 
-Overdue dates cannot be created through the normal request form, because start dates cannot be in the past. Use existing overdue loans, or wait until an approved loan's end date has passed.
+## Retry and idempotency
 
-### Retry and idempotency
+Convex dispatches each event after the lending transaction commits. Delivery is attempted at most three times with exponential backoff starting at 30 seconds. The dispatcher waits 45 seconds for the webhook round trip. n8n waits 30 seconds for each Convex HTTP call. Each retry uses a new timestamp and nonce. Event IDs and reminder `(loan, UTC date)` pairs stay stable.
 
-Convex dispatches each event after the lending transaction commits. Delivery is attempted at most three times with exponential backoff starting at 30 seconds. The webhook waits for n8n to claim the event, write the mock record and store the result, so the dispatcher timeout is 45 seconds. Each retry uses a new timestamp and nonce. Event IDs and reminder `(loan, UTC date)` pairs stay stable, so a completed notification is not processed twice. Failed events become `failed` and remain visible in activity.
+This is at-least-once processing with idempotent write-back. If n8n records the mock and then crashes before the result write, a later retry can emit the mock path again. The mock table is keyed by operation ID, so the durable mock row is not duplicated.
 
-This is at-least-once processing with idempotent write-back. It is not exactly-once delivery. If n8n records the mock and then crashes before the result write, a later retry can emit the mock path again; the mock table is keyed by operation ID, so the durable mock row is not duplicated.
+## Troubleshooting
 
-### Troubleshooting
-
-- Unsigned, tampered, expired or replayed webhook calls fail closed. The n8n webhook currently returns a generic workflow error rather than a structured 401/409. Convex HTTP routes return 401, 409 or 429.
+- Unsigned, tampered, expired, or replayed webhook calls fail closed. The n8n webhook currently returns a generic workflow error rather than a structured 401/409. Convex HTTP routes return 401, 409, or 429.
 - If activity stays `pending`, confirm `AUTOMATION_DISPATCH_ENABLED=true`, the tunnel URL, published workflows, matching secrets, and that n8n was restarted after the last import.
-- A 15-second abort in tunnel logs means the dispatcher timed out before n8n finished. Current code waits 45 seconds.
 - If the public tunnel URL opens the n8n editor, stop it. Only the path filter should be tunneled.
 - `n8n execute` may warn that Python is unavailable. The workflows use JavaScript Code nodes only.
+- The production build uses webpack because Turbopack could not bind a worker port in the original sandbox.
 
-### Security and privacy
+## Known limitations
 
-Directional HMAC-SHA256 signs version, key ID, timestamp, nonce, method, path and exact body bytes. Secrets stay in Convex environment variables and the local n8n environment. Workflow exports and Git must not contain those secrets, the encryption key, the tunnel URL or owner credentials. Mock logs include only operation ID, opaque recipient ID and type. Execution success/error payloads are not saved in n8n.
+- Quick Tunnels are temporary and unauthenticated at the network edge. Authenticity depends on HMAC verification.
+- n8n Code nodes can read process secrets, so the editor must remain local and owner-only.
+- There is no dedicated n8n error workflow. Terminal failure is stored on the Convex event or reminder.
+- Mock delivery is not a real messaging channel.
+- Admin member lists show Convex account IDs, not names or emails.
+- Dates are UTC throughout.
+- Anonymous and failed-attempt rate limiting still need an edge or platform control.
+- ESLint 9.39.5 reports that it is unsupported.
+- The public list hides unavailable tools after pagination. The UI keeps loading until it has a full page or the list is exhausted.
+- Production healthcare use would need a real provider, private networking, secret rotation, retained audit logs, access reviews, and a separate privacy assessment.
 
-### Known limitations
+## Repository contents
 
-Quick Tunnels are temporary and unauthenticated at the network edge; authenticity depends on HMAC verification. n8n Code nodes can read process secrets, so the editor must remain local and owner-only. There is no dedicated n8n error workflow; terminal failure is stored on the Convex event or reminder. Mock delivery is not a real messaging channel. UTC dates are used throughout. Production healthcare use would need a real provider with idempotency keys, private networking instead of a public tunnel, secret rotation, retained audit logs, access reviews, and a separate privacy assessment. This prototype is not a regulated healthcare system.
+- `app/` and `components/`: Next.js App Router UI
+- `convex/`: schema, authorization, lending, and signed automation endpoints
+- `n8n/workflows/`: sanitized workflow exports
+- `compose.yaml`: local n8n and webhook path filter
+- `tests/`: isolated automated tests
+- `docs/`: architecture, security, plan, runbook, and deployment notes

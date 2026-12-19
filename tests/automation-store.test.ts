@@ -53,3 +53,28 @@ test("delivery retries are bounded and terminal failure is visible", async () =>
   expect(activity[0].status).toBe("failed");
   expect(await t.mutation(internal.automationDelivery.reserve, { eventId, dispatchToken: token(4) })).toBeNull();
 });
+test("overdue reminders use UTC end dates and skip loans ending today", async () => {
+  const { t, loanId } = await fixture();
+  const today = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  await t.run(async ctx => { await ctx.db.patch("loans", loanId, { status: "approved", startDate: yesterday, endDate: today }); });
+  expect((await t.mutation(internal.automationStore.claimReminders, { cursor: null, limit: 10, claimToken: token(1) })).claims).toHaveLength(0);
+  await t.run(async ctx => { await ctx.db.patch("loans", loanId, { endDate: yesterday }); });
+  const batch = await t.mutation(internal.automationStore.claimReminders, { cursor: null, limit: 10, claimToken: token(2) });
+  expect(batch.claims).toHaveLength(1);
+  await t.run(async ctx => { await ctx.db.patch("loans", loanId, { status: "returned" }); });
+  await expect(t.mutation(internal.automationStore.emitReminderMock, { reminderId: batch.claims[0].reminderId as import("../convex/_generated/dataModel").Id<"reminders">, claimToken: token(2) })).rejects.toThrow("no longer eligible");
+});
+test("expired event leases can be reclaimed and sent write-back stays idempotent", async () => {
+  const { t, loanId } = await fixture(); const eventId = `${loanId}:created`;
+  expect((await t.mutation(internal.automationStore.claimEvent, { eventId, inboundKeyId: "test", inboundNonce: token(1), claimToken: token(2) })).status).toBe("claimed");
+  await t.run(async ctx => {
+    const row = await ctx.db.query("automationEvents").withIndex("by_event_id", q => q.eq("eventId", eventId)).unique();
+    if (!row) throw Error("Missing event");
+    await ctx.db.patch("automationEvents", row._id, { leaseUntil: 0 });
+  });
+  expect((await t.mutation(internal.automationStore.claimEvent, { eventId, inboundKeyId: "test", inboundNonce: token(3), claimToken: token(4) })).status).toBe("claimed");
+  await t.mutation(internal.automationStore.emitEventMock, { eventId, claimToken: token(4) });
+  expect((await t.mutation(internal.automationStore.eventResult, { eventId, claimToken: token(4), outcome: "sent" })).status).toBe("sent");
+  expect((await t.mutation(internal.automationStore.eventResult, { eventId, claimToken: token(4), outcome: "sent" })).status).toBe("sent");
+});

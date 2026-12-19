@@ -2,7 +2,17 @@
 :root { color-scheme: light; }
 body { background: #f8f8f2; color: #193c2e; font-family: Arial, Helvetica, sans-serif; }
 button, input, select, textarea { font: inherit; }
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1.2 1.6 6 6.4 10.8 1.6' stroke='%2324533c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.9rem center;
+  background-size: 0.7rem 0.45rem;
+}
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .55; }
 :focus-visible { outline: 3px solid #ca9f4f; outline-offset: 3px; }
-.eyebrow { color: #8aa08b; font-size: .7rem; font-weight: 700; letter-spacing: .17em; }
+.eyebrow { color: #5f7764; font-size: .7rem; font-weight: 700; letter-spacing: .17em; }
+.skip-link { position: absolute; left: 1rem; top: -3rem; z-index: 50; border-radius: 999px; background: #24533c; color: white; padding: .6rem 1rem; }
+.skip-link:focus, .skip-link:focus-visible { top: 1rem; }
