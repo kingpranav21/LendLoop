@@ -1,0 +1,27 @@
+# Dependencies and builds
+node_modules/
+.next/
+out/
+build/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+# Environment and secrets
+.env*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+credentials.json
+service-account*.json
+# Local state, logs and OS files
+.n8n/
+n8n/data/
+.convex/
+.cache/
+.turbo/
+*.log
+.DS_Store
