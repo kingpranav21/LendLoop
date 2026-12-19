@@ -123,3 +123,7 @@ Exactly-once external effects are not generally possible across a crash between 
 ## Phase 2 implementation status
 
 The authentication shell and dependency lockfile are drafted, but have not been verified against a configured Clerk application or Convex deployment. Convex-generated types are absent because the CLI requires a configured deployment. The schema and operator code remain drafts and should not be treated as validated implementation. See the implementation plan for current results and blockers.
+
+## Phase 3 implementation status
+
+The core lending functions now use soft-deleted tools, UTC inclusive date ranges, a 100-open-request limit per tool, and the tool document as a shared contention point. Public paginated results contain only names and categories per listing; authenticated views use explicit projections. Admin operations enforce the stored role and the same deletion rules. State changes write pending outbox records atomically, but dispatch scheduling and all delivery remain unimplemented until Phase 5. The 31-day maximum duration and one-year start horizon are implementation choices. Real multi-client concurrency, the complete browser journey, and the planned abuse controls still require verification or later work.

@@ -48,3 +48,7 @@ After successful signature and freshness checks, atomically insert `(direction, 
 Authentication configuration and backend identity checks are drafted but have not been exercised with real Clerk and Convex credentials. The internal operator role mutation and its separate audit procedure are not verified; do not use them for a production deployment. See the implementation plan for blockers.
 
 The Phase 2 role mutation now stores an atomic role-change audit row. Its operator label is supplied by the privileged caller and cannot itself prove who performed the change; retain and correlate authenticated provider/operator access records. The development-only grant and revocation were tested with Convex CLI's operator-supplied test identity, which does not replace a real token verification test.
+
+## Phase 3 security status
+
+Listing and loan operations check verified identity, the database user, ownership or role, valid state and bounded input inside Convex. Admin removal reuses the same integrity checks as owner removal. Isolated tests exercise these controls; the mock test backend is not evidence of actual distributed concurrency behavior. Per-identity rate limiting and anonymous edge controls are not yet implemented, and remain Phase 4 work. The Phase 3 outbox contains pending events only; it does not deliver notifications.
